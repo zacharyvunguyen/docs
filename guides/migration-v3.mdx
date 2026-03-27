@@ -1,0 +1,58 @@
+---
+title: "Migration to V3"
+description: "Switch from existing endpoint to V3 with citations"
+---
+
+## What Changes
+
+V3 adds citation fields to report responses. Both endpoints now include encounter versioning. No fields were removed, renamed, or changed in type.
+
+### Citation Fields (V3 only)
+
+| New Field | Type | Description |
+|-----------|------|-------------|
+| `sources` | array | Citation objects mapping `[N]` markers to EHR records |
+| `section_sources` | object | Per-section data provenance tags |
+| `[N]` in LLM text | string | Inline citation markers in `llm` section text |
+
+### Versioning Fields (both endpoints, added Mar 25)
+
+| New Field | Type | Description |
+|-----------|------|-------------|
+| `encounter_id` | string | Hospital stay identifier from DataHub |
+| `version_number` | integer | Auto-incrementing per encounter (1, 2, 3...) |
+| `previous_version` | integer or null | Previous version number (null for first report) |
+| `is_latest` | boolean | True for highest version (list endpoint only, computed) |
+| `latest_version` | integer | Highest version across all reports (list endpoint only) |
+
+## Migration Steps
+
+<Steps>
+  <Step title="Replace base URL">
+    Change your config from the existing URL to the V3 URL. This is the only required change.
+    ```
+    # Before
+    BASE=https://nurse-handoff-backend-set-diff-llm-288059689653.us-central1.run.app
+
+    # After
+    BASE=https://nurse-handoff-backend-v3-288059689653.us-central1.run.app
+    ```
+  </Step>
+  <Step title="Verify JSON parsing">
+    Confirm your parser ignores unknown fields. `sources` and `section_sources` are additive — they won't break existing parsing.
+  </Step>
+  <Step title="Optional: Render citations">
+    Parse `[N]` markers in LLM text and map to `sources` array for clickable citation badges. See the [Citation Rendering Guide](/guides/citation-rendering).
+  </Step>
+  <Step title="Optional: Show section sources">
+    Display `section_sources` as data provenance tags below each SBAR section.
+  </Step>
+</Steps>
+
+## Rollback
+
+If issues arise, switch the base URL back to the existing endpoint. Both services are always running with identical code — only the citation toggle differs.
+
+<Info>
+**No fields were removed, renamed, or changed in type between endpoints.** The `[N]` markers in LLM text are plain text — if not processed, they render as-is with no side effects.
+</Info>

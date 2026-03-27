@@ -1,0 +1,48 @@
+---
+title: "Architecture"
+description: "System architecture and data flow"
+---
+
+## System Overview
+
+```mermaid
+graph TD
+    A[Cerner EHR] -->|Striim streaming| B[DataHub APIs]
+    A -->|FHIR pipeline| C[BigQuery - Clinical Notes]
+    B --> D[NHO Backend - FastAPI on Cloud Run]
+    C --> D
+    D -->|Gemini 2.5 Flash| E[SBAR Report Generation]
+    D --> F[Firestore - Report Storage]
+    D --> G[NHO Frontend - Java App / Next.js Demo]
+```
+
+## Data Sources (11 Categories)
+
+| Category | Source | Time Window |
+|----------|--------|-------------|
+| Encounter Info | DataHub Master API | Current admission |
+| Vital Signs | DataHub Observations | 7 days |
+| Clinical Observations | DataHub Observations | 8 hours |
+| Lab Results | DataHub Observations | 7 days |
+| Medications | DataHub Medication Order + Admin | Current |
+| Conditions | DataHub Patient Condition | Active |
+| Procedures | DataHub Procedure Detail | Current admission |
+| Allergies | BigQuery allergy table | All recorded |
+| Clinical Notes | BigQuery FHIR pipeline | Current encounter |
+| Care Team | DataHub Practitioner + CareTeam | Active |
+| Oxygen Therapy | DataHub Observations (O2 filter) | 7 days |
+
+## Storage
+
+- **Firestore** — named database `nurse-handoff-backend` on `asc-ahnat-adsi-prod`
+- **Main doc** — LLM report + metadata (~4KB)
+- **Subcollection `clinical_data/`** — one doc per category, chunked if >800KB
+- **BigQuery** — backup copy of each report with ISO datetime
+
+## Services
+
+| Service | Purpose | Cloud Run |
+|---------|---------|-----------|
+| Backend (main) | Existing endpoint, citations OFF | `nurse-handoff-backend-set-diff-llm` |
+| Backend (V3) | New endpoint, citations ON | `nurse-handoff-backend-v3` |
+| Frontend Demo | Internal testing UI | `nurse-handoff-frontend-demo` |

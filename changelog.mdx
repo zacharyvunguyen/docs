@@ -1,0 +1,92 @@
+---
+title: "Changelog"
+description: "Production deploy history"
+---
+
+## 2026-03-26 — Check New Data + Loading Visualization + Demographics Fix
+
+**Services:** Backend (main + V3) + Frontend
+
+- New data indicator on patient page — shows "N updates available" or "Report is up to date" after page loads
+- `check-new-data` endpoint rewritten to use set-diff algorithm (same as report generation) instead of BigQuery timestamp check
+- Fixed critical accuracy bug: BigQuery tables had zero rows for some patients while DataHub API had full data — indicator was incorrectly showing "up to date"
+- Refresh button for manual re-check + "checked N min ago" timestamp
+- Generate button shows update count: `Generate v3 (5 new)`
+- Auto-check on page load, re-check after report generation
+- Performance: first call 5-25s (DataHub API), cached \<1s (15-min TTL)
+- Confirmation dialog when generating with no new data ("Are you sure?")
+- Loading state visualization: compact progress card with staged steps (data fetch → AI analysis → saving) during report generation
+- Dynamic timing estimates based on previous report's actual timing (falls back to defaults for first report)
+- Check-new-data pill badge with pulse animation on magenta bar
+- Demographics batch fix: `asyncio.Semaphore(50)` prevents Firestore connection pool exhaustion (~295s timeout → ~6-15s)
+- **API contract:** `new_data_summary` field keys changed to match report `new_updates` format (11 categories)
+
+---
+
+## 2026-03-25 — Encounter-Based Versioning
+
+**Services:** Backend (main + V3) + Frontend
+
+- Every report now assigned `encounter_id` + sequential `version_number` via atomic Firestore counter
+- `previous_version` field chains reports for diff comparison
+- List reports includes `is_latest` boolean + `latest_version` top-level field
+- Frontend: version badges, versioned dropdown with latest indicator, "Generate vN+1" button
+- Legacy reports (pre-versioning) show UUID fallback — no UI breakage
+- Fixed `DISABLE_CITATIONS` env var lost during Mar 24 deploy — restored on existing endpoint
+- Deploy script now preserves `DISABLE_CITATIONS=true` on existing endpoint automatically
+- **API contract:** Additive only — `encounter_id`, `version_number`, `previous_version`, `is_latest`, `latest_version`
+
+---
+
+## 2026-03-24 — Chat Fix + Frontend Rendering
+
+**Services:** Backend (main + V3) + Frontend
+
+- Chat now receives all 11 clinical data categories (was 6 — vitals, labs, observations, conditions, procedures were missing)
+- Fixed all format functions — wrong Firestore field names across the board
+- Frontend: line break rendering in clinical notes + expandable notes in citation sidebar
+- Frontend: oxygen therapy new records detail renders as table (was raw JSON)
+- **API contract:** No changes
+
+---
+
+## 2026-03-18 — DISABLE\_CITATIONS + Dual Deploy
+
+**Services:** Backend (main + V3)
+
+- `DISABLE_CITATIONS` env var to toggle citations per endpoint
+- Main endpoint: citations OFF. V3: citations ON
+- Both synced with temp types, O2 therapy, UTC offset
+
+---
+
+## 2026-03-17 — V3 Endpoint Launch
+
+**Services:** Backend (V3, new) + Frontend
+
+- SBAR report citations — inline markers + `sources` array + `section_sources`
+- Temperature types expansion (7 to 20 vital sign types)
+- UTC offset on all timestamps
+- SpO2 + oxygen therapy pairing (7-day window)
+- Citation None bug fix, false K/potassium fix, roster sort fix
+- **API contract:** V3 adds `sources`, `section_sources`
+
+---
+
+## 2026-03-12 — Chat Citations
+
+**Services:** Backend (main) + Frontend
+
+- Chat citations via SSE `event: sources`
+- Citation normalization — renumber to sequential, strip non-numeric brackets
+- Frontend: category-colored badges, popover, sources footer
+
+---
+
+## 2026-03-04 — Chat Deploy + Backend Sync
+
+**Services:** Backend (chat service)
+
+- Chat deployed to separate Cloud Run service
+- Main backend frozen for demo
+- Both services synced to identical code

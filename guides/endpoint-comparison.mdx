@@ -1,0 +1,45 @@
+---
+title: "Endpoint Comparison"
+description: "Existing vs V3 — feature matrix and response differences"
+---
+
+## URLs
+
+| | Existing | V3 |
+|---|---|---|
+| **Base URL** | `nurse-handoff-backend-set-diff-llm-288059689653.us-central1.run.app` | `nurse-handoff-backend-v3-288059689653.us-central1.run.app` |
+| **API prefix** | `/api/v1` | `/api/v1` |
+
+## Feature Matrix
+
+| Feature | Existing | V3 |
+|---------|----------|-----|
+| Patient Roster | Yes | Yes |
+| Report Generation | Yes | Yes |
+| Report List / Detail | Yes | Yes |
+| Check New Data | Yes | Yes |
+| Condensed Report | Yes | Yes |
+| Streaming Chat (SSE) | Yes | Yes |
+| Chat History / Sessions | Yes | Yes |
+| Clinical Data Dedup | Yes | Yes |
+| LLM Type Normalization | Yes | Yes |
+| O2 Therapy (`oxygen_therapy_dict`) | Yes | Yes |
+| Expanded Temperature Types (20) | Yes | Yes |
+| UTC Offset Timestamps | Yes | Yes |
+| **Encounter Versioning** | **Yes** | **Yes** |
+| **Inline Citations (`sources`)** | **No** | **Yes** |
+| **Section Sources (`section_sources`)** | **No** | **Yes** |
+| **Chat Citations (SSE `event: sources`)** | **No** | **Yes** |
+
+## Response Differences
+
+| Field | Existing | V3 |
+|-------|----------|-----|
+| `encounter_id` | Yes (new Mar 25) | Yes (new Mar 25) |
+| `version_number` | Yes (new Mar 25) | Yes (new Mar 25) |
+| `previous_version` | Yes (new Mar 25) | Yes (new Mar 25) |
+| `llm` text | Clean — no markers | Contains `[N]` citation markers |
+| `sources` | `[]` empty | Array of `{id, category, field, value, timestamp}` |
+| `section_sources` | `{}` empty | Per-section data provenance |
+
+<Info>Both endpoints share the same Firestore database, same code, same LLM. The only difference is the `DISABLE_CITATIONS` environment variable.</Info>

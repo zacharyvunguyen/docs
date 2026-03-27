@@ -1,0 +1,75 @@
+---
+title: "Citation Rendering Guide"
+description: "How to render citation badges and source popovers in your frontend"
+---
+
+## Parsing Citations from LLM Text
+
+The `llm` object contains text with `[N]` markers:
+
+```
+"Patient presents with severe pain [14] (9/10) related to bilateral leg weakness [15]"
+```
+
+### Step 1: Extract Markers
+
+Use strict numeric regex — only match `[digits]`:
+
+```javascript
+const markers = text.match(/\[(\d+)\]/g); // ✓ Correct
+// NOT: text.match(/\[.*?\]/g)           // ✗ Catches non-citation brackets
+```
+
+### Step 2: Map to Sources
+
+Each marker `[N]` maps to `sources.find(s => s.id === N)`:
+
+```javascript
+const source = sources.find(s => s.id === 14);
+// { id: 14, category: "vitals", field: "ObservationResultDescr", value: "Pain Score", timestamp: "..." }
+```
+
+### Step 3: Render Badge
+
+Replace `[N]` with a clickable badge colored by category:
+
+```jsx
+<span className="citation-badge" style={{ background: COLORS[source.category] }}>
+  {source.id}
+</span>
+```
+
+### Suggested Colors
+
+```javascript
+const COLORS = {
+  vitals: "#fee2e2",      // red-100
+  labs: "#fef3c7",        // amber-100
+  meds: "#dbeafe",        // blue-100
+  observations: "#f3e8ff", // purple-100
+  notes: "#f3f4f6",       // gray-100
+  allergies: "#ffedd5",   // orange-100
+};
+```
+
+## Section Source Tags
+
+Display `section_sources` as data provenance badges below each SBAR section:
+
+```
+DATA SOURCES: Vitals (18)  Labs (31)  Observations (110)  Medications (37)
+```
+
+Each tag is clickable — opens a panel showing all records from that category.
+
+## Chat Citation Rendering
+
+For streaming chat, wait for the `event: sources` SSE event:
+
+1. Replace raw streamed text with `clean_answer` from the sources event
+2. Parse `[N]` markers from `clean_answer`
+3. Render badges + source footer
+
+<Warning>
+Deliver `onSources` before `onDone` — React 19 state batching can cause the answer to finalize before sources are processed. The backend adds a 50ms delay between `sources` and `done` events.
+</Warning>

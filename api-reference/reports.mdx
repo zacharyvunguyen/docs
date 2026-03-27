@@ -1,0 +1,223 @@
+---
+title: "Reports"
+description: "Generate, list, and retrieve SBAR clinical summaries"
+---
+
+## POST /patients/\{id\}/report/generate
+
+Generate an AI-powered SBAR report for a patient. Takes 20-50 seconds.
+
+### Query Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `force_regenerate` | bool | false | Force regeneration even if recent report exists |
+| `compare_to_report_id` | string | null | Compare against a specific previous report for diff |
+
+### Response
+
+```json
+{
+  "report_id": "c3b4a229-...",
+  "patient_id": 1000681,
+  "encounter_id": "48291",
+  "version_number": 3,
+  "previous_version": 2,
+  "report_generated_at_cst": "2026-03-24T16:00:00-05:00",
+  "llm": {
+    "situation": {
+      "patient_summary": "72-year-old male admitted...",
+      "allergies": "Haldol [1], benztropine [2]"
+    },
+    "background": { ... },
+    "assessment_summary": "Patient presents with...",
+    "recommendations": {
+      "goals_for_shift": ["Monitor vital signs", ...],
+      "plan_for_day": ["Continue IV antibiotics", ...],
+      "discharge_plan": "..."
+    }
+  },
+  "sources": [
+    {
+      "id": 1,
+      "category": "allergies",
+      "field": "AllergenDescr",
+      "value": "Haldol",
+      "timestamp": "2026-03-18T14:30:00-05:00"
+    }
+  ],
+  "section_sources": {
+    "situation": "Data sources: Conditions (6)",
+    "assessment": "Data sources: Vitals (18), Labs (31), Observations (110), Medications (37)"
+  },
+  "new_updates": {
+    "summary": { "new_vitals": 5, "new_labs": 3 },
+    "llm_summary": "Since the last report, 5 new vital signs...",
+    "details": { ... }
+  },
+  "non_llm_dicts": {
+    "vital_signs_dict": [ ... ],
+    "clinical_lab_results_dict": [ ... ],
+    "clinical_observations_dict": [ ... ],
+    "Current_Inpatients_Medications_dict": [ ... ],
+    "clinical_notes_dict": [ ... ],
+    "Current_Inpatients_Allergies_dict": [ ... ],
+    "Current_Inpatients_Conditions_dict": [ ... ],
+    "Current_Inpatients_Procedure_dict": [ ... ],
+    "Current_Inpatients_Participants_dict": [ ... ],
+    "Inpatient_Encounter_Patient_Location_Latest_dict": [ ... ],
+    "oxygen_therapy_dict": [ ... ]
+  }
+}
+```
+
+<Info>
+**V3 vs Existing:** On V3, `llm` text contains `[N]` citation markers and `sources`/`section_sources` are populated. On the existing endpoint, `sources` is `[]` and `section_sources` is `{}`.
+</Info>
+
+---
+
+## GET /patients/\{id\}/reports
+
+List cached reports for a patient. Fast (~0.2s).
+
+### Query Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | int | 50 | Max reports (1-200) |
+
+### Response
+
+```json
+{
+  "patient_id": 1000681,
+  "reports": [
+    {
+      "report_id": "c3b4a229-...",
+      "patient_id": 1000681,
+      "encounter_id": "48291",
+      "version_number": 3,
+      "previous_version": 2,
+      "is_latest": true,
+      "report_generated_at_cst": "2026-03-24T16:00:00-05:00",
+      "llm": { ... },
+      "sources": [ ... ],
+      "section_sources": { ... }
+    }
+  ],
+  "total_count": 3,
+  "latest_version": 3,
+  "truncated": false,
+  "limit": 50
+}
+```
+
+### Using Version Fields
+
+- **Latest report:** Use `is_latest: true` flag or `latest_version` top-level field. Both derived from `MAX(version_number)` for the encounter
+- **Sorting:** Sort by `version_number` descending — deterministic, no timestamp parsing needed
+- **Display:** Show `v3` when `version_number` is present, fall back to short UUID for legacy reports
+- **Diff chain:** `previous_version` indicates which version was used for the `new_updates` diff comparison
+
+<Info>
+All version fields are nullable. Legacy reports (pre-Mar 25) return `null` for `encounter_id`, `version_number`, `previous_version`, and `is_latest`. Always null-check before using.
+</Info>
+
+---
+
+## GET /patients/\{id\}/report/\{report_id\}
+
+Retrieve a specific report with full clinical data subcollections. Includes `encounter_id`, `version_number`, `previous_version`.
+
+---
+
+## POST /patients/\{id\}/report/check-new-data
+
+Checks whether new clinical data exists since the last report using the **same set-diff algorithm** as report generation. Compares current DataHub API data against the previous report's stored clinical data across all 11 categories.
+
+<Note>
+**Performance:** 5-26s on first call (fetches from DataHub API). Under 0.5s on subsequent calls within 15 minutes (data cached). Patients with no previous reports return instantly (0.1s).
+</Note>
+
+<Note>
+This is different from `has_updates` inside a generated report. That field shows data that was new *when the report was generated* (compared to the report before it). This endpoint checks for data that changed *since* the last report was generated.
+</Note>
+
+**Recommended flow:**
+
+<Steps>
+  <Step title="Show cached report">
+    `GET /patients/\{id\}/reports` — returns instantly (~200ms)
+  </Step>
+  <Step title="Check for new data (background)">
+    `POST /patients/\{id\}/report/check-new-data` — runs in background while nurse reads report
+  </Step>
+  <Step title="Show indicator">
+    If `has_new_data: true` — show "5 updates available" with green badge. If `false` — show "Report is up to date"
+  </Step>
+  <Step title="Generate only on user action">
+    `POST /patients/\{id\}/report/generate` — only when nurse clicks "Generate". Data fetch is faster if check already ran (cache hit).
+  </Step>
+  <Step title="Re-check after generation">
+    `POST /patients/\{id\}/report/check-new-data` — confirms "up to date" after new report
+  </Step>
+</Steps>
+
+**11 clinical categories checked:** Vitals, Labs, Observations, Medications, Clinical Notes, Allergies, Conditions, Procedures, Care Team, Location Changes, O2 Therapy.
+
+**Response when new data exists:**
+```json
+\{
+  "has_new_data": true,
+  "new_data_count": 23,
+  "last_report_timestamp_cst": "2026-03-26T09:30:00-05:00",
+  "check_timestamp_cst": "2026-03-26T12:04:30-05:00",
+  "new_data_summary": \{
+    "new_observations_count": 22,
+    "new_observations_records": 39,
+    "new_notes_count": 1,
+    "new_vitals_count": 0,
+    "new_meds_count": 0,
+    "new_labs_count": 0,
+    "new_conditions_count": 0,
+    "new_procedures_count": 0,
+    "new_allergies_count": 0,
+    "new_care_team_count": 0,
+    "new_location_changes_count": 0,
+    "new_oxygen_therapy_count": 0
+  \}
+\}
+```
+
+**Response when no new data:**
+```json
+\{
+  "has_new_data": false,
+  "new_data_count": 0,
+  "last_report_timestamp_cst": "2026-03-26T11:54:14-05:00",
+  "check_timestamp_cst": "2026-03-26T11:55:01-05:00",
+  "new_data_summary": \{
+    "new_observations_count": 0,
+    "new_notes_count": 0,
+    "new_vitals_count": 0,
+    "new_meds_count": 0
+  \}
+\}
+```
+
+**Response when no previous report exists:**
+```json
+\{
+  "has_new_data": true,
+  "message": "No previous report found. Consider this new.",
+  "new_data_count": "unknown",
+  "last_report_timestamp_cst": null
+\}
+```
+
+---
+
+## POST /patients/\{id\}/report/condensed
+
+Generate a condensed summary (~7s) from the latest existing report. Does not fetch new data.

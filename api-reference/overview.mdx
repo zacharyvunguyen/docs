@@ -1,0 +1,77 @@
+---
+title: "API Overview"
+description: "18 endpoints across roster, reports, chat, and admin — with versioning, check-new-data, and citations"
+---
+
+## Base URLs
+
+| Environment | URL |
+|-------------|-----|
+| Existing (no citations) | `https://nurse-handoff-backend-set-diff-llm-288059689653.us-central1.run.app` |
+| V3 (with citations) | `https://nurse-handoff-backend-v3-288059689653.us-central1.run.app` |
+
+API prefix: `/api/v1`
+
+## All Endpoints
+
+| Method | Path | Time | Description |
+|--------|------|------|-------------|
+| GET | `/health` | &lt;1s | Health check |
+| GET | `/api/v1/health` | &lt;1s | Detailed health with cache stats |
+| GET | `/api/v1/patients/roster` | ~1s | List current inpatients |
+| POST | `/api/v1/patients/{id}/report/generate` | 20-50s | Generate SBAR report (returns `encounter_id`, `version_number`) |
+| GET | `/api/v1/patients/{id}/reports` | ~0.2s | List cached reports (includes `is_latest`, `latest_version`) |
+| GET | `/api/v1/patients/{id}/report/{report_id}` | ~0.6s | Full report + clinical data |
+| POST | `/api/v1/patients/{id}/report/check-new-data` | 5-26s / &lt;0.5s cached | Check for new data (set-diff, 11 categories) |
+| POST | `/api/v1/patients/{id}/report/condensed` | ~7s | Condensed summary |
+| GET | `/api/v1/facilities` | &lt;1s | List facilities |
+| GET | `/api/v1/facilities/{facility}/units` | &lt;1s | Nurse units |
+| POST | `/api/v1/patients/{id}/sessions/start` | ~0.3s | Start chat session |
+| POST | `/api/v1/sessions/{id}/ask` | 10-20s | Ask question (JSON) |
+| POST | `/api/v1/sessions/{id}/ask/stream` | SSE | Ask question (streaming) |
+| GET | `/api/v1/sessions/{id}/history` | &lt;1s | Chat history |
+| GET | `/api/v1/patients/{id}/sessions` | &lt;1s | List sessions |
+| POST | `/api/v1/sessions/{id}/check-new-data` | ~3s | New data since session |
+| POST | `/api/v1/admin/cache/clear` | &lt;1s | Clear caches |
+| GET | `/api/v1/admin/cache/stats` | &lt;1s | Cache stats |
+
+## Key Features
+
+### Versioning (since Mar 25)
+
+Every generated report includes `encounter_id` and `version_number`. List reports returns `is_latest` and `latest_version` for easy sorting. Version numbers are sequential per encounter (v1, v2, v3...) via atomic Firestore counter. Legacy pre-versioning reports show `null` — treated as oldest.
+
+See [Reports](/api-reference/reports) for response fields.
+
+### Check New Data (since Mar 26)
+
+Call `POST /check-new-data` before generating to see if new clinical data exists. Uses the same set-diff algorithm as report generation — checks all 11 clinical categories. Returns counts per category so the frontend can show "5 updates available" or "Report is up to date."
+
+Data is cached server-side for 15 minutes. If the nurse generates after checking, the data fetch step is already cached — only the LLM call runs.
+
+See [Check New Data Guide](/guides/check-new-data) for integration pattern.
+
+### Citations (V3 endpoint only)
+
+Reports include inline citation markers `[1]`, `[2]` with a `sources` array mapping each marker to an EHR record. The existing endpoint has citations disabled (`DISABLE_CITATIONS=true`). Section-level source tags show which data categories contributed to each SBAR section.
+
+See [Citations](/api-reference/citations) for rendering guide.
+
+## Authentication
+
+Currently no authentication required. Services are protected by Cloud Run IAM and network policy.
+
+## Response Format
+
+All endpoints return JSON. Timestamps use ISO 8601 with UTC offset: `2026-03-24T16:00:00-05:00`
+
+## Caching
+
+| Cache | TTL | Scope |
+|-------|-----|-------|
+| Patient data (DataHub API) | 15 min | Per patient, server-side in-memory |
+| Report list (Firestore) | No cache | Always fresh from Firestore |
+| LLM responses (Gemini) | 15 min | Per prompt hash |
+| Clinical notes (BigQuery) | 5 min | Per patient |
+
+The patient data cache is shared between `check-new-data` and `generate`. Calling check first pre-warms the cache for subsequent generation.

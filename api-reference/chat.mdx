@@ -1,0 +1,105 @@
+---
+title: "Clinical Chat"
+description: "Ask questions about patient clinical data with streaming and citations"
+---
+
+## POST /patients/\{id\}/sessions/start
+
+Start a new chat session for a patient.
+
+### Response
+
+```json
+{
+  "session_id": "sess_abc123",
+  "patient_id": 1000681,
+  "created_at_cst": "2026-03-24T16:00:00-05:00"
+}
+```
+
+---
+
+## POST /sessions/\{id\}/ask
+
+Ask a question — returns full JSON response (10-20s).
+
+### Request Body
+
+```json
+{
+  "question": "what is the pain level?",
+  "user_id": "nurse_01"
+}
+```
+
+### Response
+
+```json
+{
+  "answer": "The patient's most recent pain score was 9 out of 10...",
+  "session_id": "sess_abc123",
+  "response_time_sec": 12.3,
+  "timestamp_cst": "2026-03-24T16:05:00-05:00"
+}
+```
+
+---
+
+## POST /sessions/\{id\}/ask/stream
+
+Ask a question with **Server-Sent Events (SSE)** streaming. Real-time text delivery with citations.
+
+### Request Body
+
+Same as `/ask`.
+
+### SSE Events
+
+```
+event: token
+data: {"text": "The patient's "}
+
+event: token
+data: {"text": "most recent "}
+
+event: token
+data: {"text": "pain score was 9/10 [1]"}
+
+event: sources
+data: {"sources": [...], "clean_answer": "The patient's most recent pain score was 9/10 [1]"}
+
+event: done
+data: {"response_time_sec": 8.5}
+```
+
+<Warning>
+**Event ordering matters:** The `sources` event arrives before `done` with a 50ms delay to prevent React 19 state race conditions. Process `onSources` before `onDone`.
+</Warning>
+
+### Citation Markers
+
+The streamed text contains `[N]` markers. On the `sources` event:
+- `clean_answer` has the final text with renumbered sequential markers
+- `sources` array maps each `[N]` to the EHR record
+
+---
+
+## GET /sessions/\{id\}/history
+
+Retrieve chat history for a session.
+
+```json
+{
+  "session_id": "sess_abc123",
+  "messages": [
+    {"role": "user", "content": "what is the pain level?", "timestamp_cst": "..."},
+    {"role": "assistant", "content": "The patient's most recent...", "timestamp_cst": "..."}
+  ]
+}
+```
+
+---
+
+## GET /patients/\{id\}/sessions
+
+List all chat sessions for a patient.

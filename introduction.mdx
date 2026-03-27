@@ -1,0 +1,55 @@
+---
+title: "Introduction"
+description: "Smart Nurse Handoff API — AI-powered clinical summary generation"
+---
+
+# Smart Nurse Handoff API
+
+The NHO API generates AI-powered clinical summaries (SBAR reports) for nurse shift handoffs. It pulls data from DataHub, generates summaries via Gemini 2.5 Flash, and provides citations linking factual claims back to EHR records.
+
+## What It Does
+
+<CardGroup cols={2}>
+  <Card title="SBAR Reports" icon="file-medical">
+    Generate structured Situation-Background-Assessment-Recommendation reports from patient clinical data
+  </Card>
+  <Card title="Clinical Chat" icon="comments">
+    Ask questions about a patient's clinical data with streaming responses and citations
+  </Card>
+  <Card title="Citations" icon="link">
+    Every factual claim links back to the original EHR record — vitals, labs, meds, notes
+  </Card>
+  <Card title="Change Detection" icon="code-compare">
+    Diff between reports to highlight what changed since last shift
+  </Card>
+</CardGroup>
+
+## Endpoints
+
+Two backend services with identical code, different citation configuration:
+
+| Service | URL | Citations |
+|---------|-----|-----------|
+| **Existing** | `nurse-handoff-backend-set-diff-llm-288059689653.us-central1.run.app` | Off |
+| **V3** | `nurse-handoff-backend-v3-288059689653.us-central1.run.app` | On |
+
+API prefix: `/api/v1`
+
+## Architecture
+
+```
+Cerner (EHR) --> DataHub APIs --> NHO Backend (FastAPI, Cloud Run)
+                                       |
+                                  Gemini 2.5 Flash
+                                       |
+                                  Firestore (reports)
+                                       |
+                                  Frontend (Next.js demo) / NHO Java App
+```
+
+## Current Status
+
+- **19 endpoints** across roster, reports, chat, admin
+- **11 clinical data categories** — vitals, labs, observations, medications, conditions, procedures, allergies, clinical notes, encounter info, care team, oxygen therapy
+- **Citations** on V3 endpoint — deterministic post-processing matching LLM claims to raw EHR data
+- **Streaming chat** with SSE and source citations

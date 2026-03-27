@@ -1,0 +1,101 @@
+---
+title: "Patient Roster"
+description: "Fetch active inpatients from DataHub"
+---
+
+## GET /patients/roster
+
+Returns current active inpatients from DataHub Master API with demographics from cached reports.
+
+### Query Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `facility` | string | null | Filter by facility name |
+| `nurse_unit` | string | null | Filter by nursing unit |
+| `limit` | int | 5000 | Max patients to return |
+
+### Response
+
+```json
+{
+  "patients": [
+    {
+      "PatientId": "1000681",
+      "EncounterId": "64120481",
+      "InPatientAdmissionTs": "2026-03-18T14:30:00+00:00",
+      "FullNm": "SMITH, JOHN",
+      "Age": 72,
+      "GenderDescr": "Male",
+      "BirthTs": "1954-05-12T00:00:00+00:00",
+      "LocationRoomCd": "2320",
+      "LocationBedCd": "2300",
+      "LocationUnitName": "2C SVMC",
+      "FacilityName": "Ascension St. Vincents",
+      "MedicalRecordNum": "10570896",
+      "has_reports": true
+    },
+    {
+      "PatientId": "1120276",
+      "EncounterId": "64250100",
+      "InPatientAdmissionTs": "2026-03-22T09:15:00+00:00",
+      "FullNm": null,
+      "Age": 45,
+      "GenderDescr": "Female",
+      "BirthTs": "1981-01-03T00:00:00+00:00",
+      "LocationRoomCd": "3105",
+      "LocationBedCd": null,
+      "LocationUnitName": "3A SVMC",
+      "FacilityName": "Ascension St. Vincents",
+      "MedicalRecordNum": null,
+      "has_reports": false
+    }
+  ],
+  "total_count": 1488,
+  "truncated": false,
+  "filters_applied": {
+    "facility": null,
+    "nurse_unit": null,
+    "limit": 5000
+  },
+  "fetch_time_sec": 0.12
+}
+```
+
+### Patient Fields
+
+| Field | Type | Source | Description |
+|-------|------|--------|-------------|
+| `PatientId` | string | DataHub Master API | Unique patient identifier |
+| `EncounterId` | string | DataHub Master API | Current encounter |
+| `FullNm` | string \| null | Firestore (if report exists) or Master API | **Null for ~83% of patients** without reports — known DataHub issue |
+| `Age` | int \| null | Computed from `BirthTs` | Years old |
+| `GenderDescr` | string | Cleaned from Master API | "Male" or "Female" (raw: "Sex is male") |
+| `BirthTs` | string \| null | Master API | ISO 8601 birth date |
+| `LocationRoomCd` | string \| null | Firestore or Master API | Room number |
+| `LocationBedCd` | string \| null | Firestore or Master API | Bed code |
+| `LocationUnitName` | string \| null | Firestore or Master API | Nursing unit |
+| `FacilityName` | string \| null | Firestore or Master API | Hospital name |
+| `MedicalRecordNum` | string \| null | Firestore or Master API | MRN |
+| `has_reports` | bool | Computed | `true` if patient has at least one generated report in Firestore |
+
+<Note>
+**Demographics enrichment:** For patients with `has_reports: true`, demographic fields come from their latest Firestore report (richer data from the generated report). For patients with `has_reports: false`, fields come from the DataHub Master API directly.
+</Note>
+
+<Warning>
+**FullNm may be null** for ~83% of patients without reports. The DataHub Master API returns null for most patients. Only patients with generated reports get `FullNm` from Firestore.
+</Warning>
+
+### Example
+
+```bash
+# All patients
+curl "$BASE/patients/roster"
+
+# Filter by facility
+curl "$BASE/patients/roster?facility=Ascension%20St.%20Vincents"
+
+# Filter by unit
+curl "$BASE/patients/roster?nurse_unit=2C%20SVMC"
+```

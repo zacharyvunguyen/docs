@@ -1,0 +1,71 @@
+---
+title: "Citations"
+description: "How citations link factual claims to EHR records (V3 only)"
+---
+
+## Overview
+
+On the V3 endpoint, every factual claim in the SBAR report is linked back to the original EHR record via `[N]` markers in the LLM text and a `sources` array.
+
+<Note>Citations are V3-only. The existing endpoint returns `sources: []` and `section_sources: {}`.</Note>
+
+## Sources Array
+
+Each source object maps a `[N]` marker to an EHR record:
+
+```json
+{
+  "id": 1,
+  "category": "allergies",
+  "field": "AllergenDescr",
+  "value": "Haldol",
+  "timestamp": "2026-03-18T14:30:00-05:00"
+}
+```
+
+### Categories
+
+| Category | Color (suggested) | Data Source |
+|----------|-------------------|------------|
+| `vitals` | Red | vital_signs_dict |
+| `labs` | Amber | clinical_lab_results_dict |
+| `meds` | Blue | Current_Inpatients_Medications_dict |
+| `observations` | Purple | clinical_observations_dict |
+| `notes` | Gray | clinical_notes_dict |
+| `allergies` | Orange | Current_Inpatients_Allergies_dict |
+| `conditions` | Red | Current_Inpatients_Conditions_dict |
+| `procedures` | Pink | Current_Inpatients_Procedure_dict |
+| `encounter` | Teal | Inpatient_Encounter_Patient_Location_Latest_dict |
+| `care_team` | Indigo | Current_Inpatients_Participants_dict |
+
+## Section Sources
+
+Per-section data provenance tags:
+
+```json
+{
+  "situation": "Data sources: Conditions (6)",
+  "background": "Data sources: Conditions (6)",
+  "assessment": "Data sources: Vitals (18), Labs (31), Observations (110), Medications (37)",
+  "recommendations": "Data sources: Vitals (18), Labs (31), Observations (110), Medications (37)"
+}
+```
+
+## LLM Text Markers
+
+```
+"allergies": "Haldol [1] (no reaction documented), benztropine [2]"
+```
+
+Markers are plain text `[N]`. If not processed, they render as-is with no side effects.
+
+## Chat Citations (SSE)
+
+In streaming chat, citations arrive via a separate SSE event:
+
+```
+event: sources
+data: {"sources": [...], "clean_answer": "..."}
+```
+
+The `clean_answer` field has markers renumbered to sequential `[1]`, `[2]`, `[3]`. Use strict numeric regex `\[\d+\]` for matching — not `\[.*\]` which would match non-citation brackets.

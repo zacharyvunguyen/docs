@@ -1,0 +1,170 @@
+---
+title: "Check New Data Integration"
+description: "How to check for new clinical data before generating a report"
+---
+
+## Overview
+
+The `check-new-data` endpoint tells you whether a patient has new clinical data since their last report — **without generating a new report**. This lets the frontend show an indicator like "5 updates available" or "Report is up to date" so the nurse can decide whether to generate.
+
+<Note>
+This endpoint uses the **same set-diff algorithm** as report generation (`extract_new_updates`). It compares current DataHub API data against the previous report's stored clinical data across all 11 categories. The result is guaranteed to match what the generate endpoint would find.
+</Note>
+
+## Recommended Flow
+
+<Steps>
+  <Step title="Show cached report instantly">
+    ```
+    GET /api/v1/patients/{id}/reports
+    ```
+    Returns the latest cached report in ~0.1s. Show this to the nurse immediately.
+  </Step>
+  <Step title="Check for new data (background)">
+    ```
+    POST /api/v1/patients/{id}/report/check-new-data
+    ```
+    Fire this in the background while the nurse reads the cached report. Takes 5-26s on first call, under 0.5s on subsequent calls within 15 minutes (data cached).
+  </Step>
+  <Step title="Show indicator">
+    Based on the response:
+    - `has_new_data: true` — show update count badge (e.g., "5 updates available")
+    - `has_new_data: false` — show "Report is up to date"
+    - No previous report — show "Generate First Report"
+  </Step>
+  <Step title="Nurse decides to generate (or not)">
+    ```
+    POST /api/v1/patients/{id}/report/generate
+    ```
+    Only when the nurse explicitly clicks Generate. The data fetch step is faster (~0.1s) if the check already ran within 5 minutes (cache hit).
+  </Step>
+  <Step title="Re-check after generation">
+    ```
+    POST /api/v1/patients/{id}/report/check-new-data
+    ```
+    After the new report is generated, re-check to confirm "Report is up to date."
+  </Step>
+</Steps>
+
+## 11 Clinical Categories Checked
+
+The endpoint checks for changes across all data sources used by the SBAR report:
+
+<CardGroup cols={3}>
+  <Card title="Vitals">Heart rate, BP, SpO2, temperature</Card>
+  <Card title="Labs">CBC, BMP, coagulation panels</Card>
+  <Card title="Observations">Pain scores, sedation scales</Card>
+  <Card title="Medications">Orders and administrations</Card>
+  <Card title="Clinical Notes">Progress notes, assessments</Card>
+  <Card title="Allergies">New or updated allergies</Card>
+  <Card title="Conditions">Diagnoses, problem list</Card>
+  <Card title="Procedures">Surgical, bedside procedures</Card>
+  <Card title="Care Team">Provider assignments, role changes</Card>
+  <Card title="Location">Room transfers, unit changes</Card>
+  <Card title="O2 Therapy">Oxygen flow, ventilator settings</Card>
+</CardGroup>
+
+## Response Examples
+
+<Tabs>
+  <Tab title="New Data Available">
+    ```json
+    {
+      "has_new_data": true,
+      "new_data_count": 23,
+      "last_report_timestamp_cst": "2026-03-26T09:30:00-05:00",
+      "check_timestamp_cst": "2026-03-26T12:04:30-05:00",
+      "new_data_summary": {
+        "new_observations_count": 22,
+        "new_observations_records": 39,
+        "new_notes_count": 1,
+        "new_vitals_count": 0,
+        "new_meds_count": 0,
+        "new_labs_count": 0,
+        "new_conditions_count": 0,
+        "new_procedures_count": 0,
+        "new_allergies_count": 0,
+        "new_care_team_count": 0,
+        "new_location_changes_count": 0,
+        "new_oxygen_therapy_count": 0
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="Up to Date">
+    ```json
+    {
+      "has_new_data": false,
+      "new_data_count": 0,
+      "last_report_timestamp_cst": "2026-03-26T11:54:14-05:00",
+      "check_timestamp_cst": "2026-03-26T11:55:01-05:00",
+      "new_data_summary": {
+        "new_observations_count": 0,
+        "new_notes_count": 0,
+        "new_vitals_count": 0,
+        "new_meds_count": 0
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="No Previous Report">
+    ```json
+    {
+      "has_new_data": true,
+      "new_data_count": "unknown",
+      "message": "No previous report found. Consider this new.",
+      "last_report_timestamp_cst": null
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Performance
+
+| Scenario | Duration | Notes |
+|----------|----------|-------|
+| First call (cold) | 5-26s | Fetches from DataHub API — varies by patient data volume |
+| Cached call (\<5 min) | \<0.5s | Data cached in server memory |
+| No previous reports | 0.1s | Returns instantly — no data fetch needed |
+| After report generation | \<0.5s | Data still cached from generate |
+
+<Warning>
+The first call for a patient can take up to 26 seconds because it fetches current clinical data from the DataHub API. **Run this in the background** while the nurse reads the cached report — don't block the UI.
+</Warning>
+
+## Cache Behavior
+
+The data fetched by `check-new-data` uses the same `fetch_all_data()` cache as report generation:
+
+- **TTL:** 15 minutes
+- **Shared:** Both `check-new-data` and `generate` use the same cache
+- **Generate does NOT clear the cache** — data stays cached after report generation
+- **Per-patient:** Each patient's data is cached independently
+
+This means if the nurse checks and then generates within 15 minutes, the data fetch step of generation is nearly instant (~0.1s instead of ~5-20s).
+
+## What This Is NOT
+
+<Info>
+- **Not polling.** Call once on page load. Add a refresh button for manual re-check.
+- **Not auto-generation.** The nurse always decides when to generate.
+- **Not real-time push.** No WebSocket or SSE — on-demand check only.
+- **Not stored.** The check result is computed on-the-fly and returned. Nothing is written to the database.
+</Info>
+
+## Difference from `has_updates` in Reports
+
+| | `check-new-data` endpoint | `has_updates` in report |
+|---|---|---|
+| **When to use** | Before generating — to decide IF you should generate | After generating — to see WHAT changed |
+| **Compares against** | Current data vs last report's stored data | Current data vs previous report's data (at generation time) |
+| **Returns** | Counts only (no LLM summary) | Counts + LLM summary + detailed records |
+| **Triggers generation?** | No | Yes (part of generate response) |
+
+## Works with Versioning
+
+Combined with the versioning fields (`version_number`, `is_latest`, `latest_version`):
+
+- Show the check result alongside the version badge: `v2 — 5 updates available`
+- Generate button: `Generate v3 (5 new)`
+- After generating: `v3 — Report is up to date`
